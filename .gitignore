@@ -1,0 +1,27 @@
+# File .gitignore untuk iot-parking-fabric
+
+# Folder Artifacts (sangat besar dan spesifik per build)
+artifacts/crypto-config/
+artifacts/channel-artifacts/
+
+# Dependensi Node.js (bisa di-install ulang dari package.json)
+client-app/node_modules/
+
+# File log Node.js (jika ada)
+client-app/npm-debug.log*
+client-app/yarn-debug.log*
+client-app/yarn-error.log*
+
+# File environment lokal (jika Anda membuatnya nanti, misal untuk API key)
+.env.local
+.env.*.local
+
+# File sistem operasi
+.DS_Store
+Thumbs.db
+
+# Output build lain (jika ada)
+*.tar.gz
+
+# File log umum
+*.log

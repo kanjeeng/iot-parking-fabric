@@ -1,0 +1,231 @@
+## Perintah Testing dan Verifikasi (Langkah demi Langkah)
+
+Bagian ini menyediakan perintah spesifik untuk memeriksa status dan memverifikasi keberhasilan setiap tahap utama dalam proses setup dan running jaringan Fabric Anda. Jalankan perintah ini dari direktori *root* proyek (`iot-parking-fabric/`), kecuali jika disebutkan lain.
+
+---
+
+### Tahap 0: Verifikasi Prasyarat
+
+Sebelum memulai, pastikan semua alat yang dibutuhkan terinstal dan dapat diakses.
+
+1.  **Cek Docker & Docker Compose:**
+    ```bash
+    docker --version
+    docker-compose --version
+    # atau jika Anda menggunakan Docker Desktop versi baru:
+    # docker compose version
+    ```
+    * **Output Sukses:** Menampilkan nomor versi untuk Docker Engine dan Docker Compose.
+    * **Indikasi Error:** `command not found` atau versi yang terlalu lama.
+
+2.  **Cek Go:**
+    ```bash
+    go version
+    ```
+    * **Output Sukses:** Menampilkan nomor versi Go (misal: `go version go1.18.x ...`).
+    * **Indikasi Error:** `command not found`.
+
+3.  **Cek Node.js & npm:**
+    ```bash
+    node --version
+    npm --version
+    ```
+    * **Output Sukses:** Menampilkan nomor versi Node.js dan npm.
+    * **Indikasi Error:** `command not found`.
+
+4.  **Cek Fabric Binaries (PENTING):**
+    ```bash
+    which cryptogen
+    which configtxgen
+    ```
+    * **Output Sukses:** Menampilkan path ke lokasi *binary* (misal: `/home/cana/fabric-samples/bin/cryptogen`).
+    * **Indikasi Error:** Tidak ada output (kosong) atau `command not found`. **Jika error, ulangi langkah instalasi Fabric Binaries dan penambahan PATH.**
+
+---
+
+### Tahap 1: Verifikasi Generate Artifacts
+
+Setelah menjalankan `./scripts/01-generate-artifacts.sh`.
+
+1.  **Cek Keberadaan File Kunci:**
+    ```bash
+    ls -l artifacts/channel-artifacts/genesis.block
+    ls -l artifacts/channel-artifacts/mychannel.tx
+    ```
+    * **Output Sukses:** Menampilkan detail file (ukuran, tanggal, nama file).
+    * **Indikasi Error:** `ls: cannot access ... No such file or directory`. **Ini berarti skrip `01` gagal. Periksa error di output skrip `01` (seringkali karena `configtx.yaml` salah).**
+
+2.  **Cek Keberadaan Folder Crypto:**
+    ```bash
+    ls -d artifacts/crypto-config/ordererOrganizations/example.com
+    ls -d artifacts/crypto-config/peerOrganizations/org1.example.com
+    ```
+    * **Output Sukses:** Menampilkan nama direktori.
+    * **Indikasi Error:** `ls: cannot access ... No such file or directory`.
+
+---
+
+### Tahap 2: Verifikasi Jaringan Docker Berjalan
+
+Setelah menjalankan `docker-compose up -d`.
+
+1.  **Cek Status Container:**
+    ```bash
+    docker ps
+    # Atau lebih spesifik:
+    # docker ps --filter "network=iotparking_parking-net"
+    ```
+    * **Output Sukses:** Menampilkan 3 container (`orderer.example.com`, `peer0.org1.example.com`, `cli`) dengan status `Up` dan usia berjalan (misal: `Up 2 minutes`).
+    * **Indikasi Error:** Salah satu container berstatus `Exited` atau tidak muncul.
+
+2.  **Cek Log Container (Jika Ada Error di `docker ps`):**
+    Jika ada container yang `Exited`, periksa log-nya untuk mencari penyebab.
+    ```bash
+    docker logs orderer.example.com
+    docker logs peer0.org1.example.com
+    ```
+    * **Cari:** Pesan `panic`, `FATAL`, `ERROR`, atau `Cannot start service`. Seringkali terkait file *mount* yang hilang (misal: `genesis.block`) atau masalah konfigurasi. **Perbaiki penyebabnya, jalankan `docker-compose down -v`, lalu `docker-compose up -d` lagi.**
+
+---
+
+### Tahap 3: Verifikasi Deployment Chaincode
+
+Setelah (berharapnya sukses) menjalankan `docker exec cli bash scripts/02-deploy-chaincode.sh`. Verifikasi ini dilakukan **di dalam container `cli`**.
+
+1.  **Masuk ke Container CLI:**
+    ```bash
+    docker exec -it cli bash
+    ```
+
+2.  **Set Environment Variables (Wajib di dalam CLI):**
+    Jalankan blok `export` ini untuk mengatur path yang benar di dalam container.
+
+    ```bash
+    # Di dalam container cli
+    export CHANNEL_NAME="mychannel"
+    export CC_NAME="parking"
+    export CORE_PEER_TLS_ENABLED=true
+    export CORE_PEER_LOCALMSPID="Org1MSP"
+    export CORE_PEER_ADDRESS="peer0.org1.example.com:7051"
+    # --- Path MSP Admin yang Benar ---
+    export CORE_PEER_MSPCONFIGPATH="/opt/gopath/src/[github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp](https://github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp)"
+    # --- Path CA Peer yang Benar ---
+    export PEER0_ORG1_CA="/opt/gopath/src/[github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt](https://github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt)"
+    # --- Path CA Orderer yang Benar ---
+    export ORDERER_CA="/opt/gopath/src/[github.com/hyperledger/fabric/peer/crypto/ordererOrganizations/example.com/orderers/orderer.example.com/msp/tlscacerts/tlsca.example.com-cert.pem](https://github.com/hyperledger/fabric/peer/crypto/ordererOrganizations/example.com/orderers/orderer.example.com/msp/tlscacerts/tlsca.example.com-cert.pem)"
+    ```
+
+3.  **Cek Channel yang Di-join Peer:**
+    ```bash
+    # Di dalam container cli
+    peer channel list
+    ```
+    * **Output Sukses:** `Channels peers has joined: \n mychannel`
+    * **Indikasi Error:** `mychannel` tidak tercantum atau error `Cannot run peer because cannot init crypto...`. **Pastikan Anda sudah menjalankan `export` di Langkah 2 dengan benar.** Jika `mychannel` tetap tidak ada, langkah `peer channel join` gagal diproses oleh Peer. Periksa log *peer* saat langkah *join* dijalankan. Ulangi dari `docker-compose down -v`.
+
+4.  **Cek Chaincode yang Terinstal:**
+    ```bash
+    # Di dalam container cli
+    peer lifecycle chaincode queryinstalled --peerAddresses $CORE_PEER_ADDRESS --tlsRootCertFiles $PEER0_ORG1_CA
+    ```
+    * **Output Sukses:** Menampilkan baris seperti `Package ID: parking_1.0:..., Label: parking_1.0`.
+    * **Indikasi Error:** Tidak ada output atau error koneksi/crypto. **Pastikan `export` Langkah 2 benar.** Jika tetap gagal, langkah `install` bermasalah. Periksa log *peer* saat langkah *install* dijalankan. Ulangi dari `docker-compose down -v`.
+
+5.  **Cek Chaincode yang Sudah di-Commit (PENTING):**
+    ```bash
+    # Di dalam container cli
+    peer lifecycle chaincode querycommitted -C $CHANNEL_NAME -n $CC_NAME --cafile $ORDERER_CA --output json
+    ```
+    * **Output Sukses:** Menampilkan detail JSON chaincode `parking` dengan `sequence: 1`.
+        ```json
+        {
+                "sequence": 1,
+                "version": "1.0",
+                "endorsement_plugin": "escc",
+                "validation_plugin": "vscc",
+                "validation_parameter": "EiAvQ2hhbm5lbC9BcHBsaWNhdGlvbi9FbmRvcnNlbWVudA==",
+                "collections": {},
+                "init_required": true,
+                "approvals": {
+                        "Org1MSP": true
+                }
+        }
+        Committed chaincode definition for chaincode 'parking' on channel 'mychannel' is satisfied by orgs: [Org1MSP]
+        ```
+    * **Indikasi Error:** `Error: failed to retrieve committed definition... chaincode definition for 'parking' ... is not defined` atau error koneksi/crypto. **Pastikan `export` Langkah 2 benar.** Jika tetap gagal, langkah `commit` bermasalah. Periksa *policy* `LifecycleEndorsement` di `configtx.yaml` dan log *peer*. Ulangi dari `docker-compose down -v`.
+
+6.  **Cek Container Chaincode (dari Host):**
+    Keluar dari `cli` (`exit`), lalu jalankan `docker ps` di *host*.
+
+    ```bash
+    # Di terminal host
+    exit
+    docker ps --filter "name=dev-peer0"
+    ```
+    * **Output Sukses:** Anda akan melihat container chaincode berjalan, misal: `dev-peer0.org1.example.com-parking_1.0-...`.
+    * **Indikasi Error:** Tidak ada container chaincode. Ini berarti langkah `commit` atau `invoke --isInit` gagal.
+
+7.  **Tes Query Chaincode (Setelah `InitLedger` Berhasil):**
+    Kembali ke `cli` dan coba query.
+
+    ```bash
+    # Masuk lagi ke cli
+    docker exec -it cli bash
+
+    # Set env var lagi (jika perlu)
+    export CHANNEL_NAME="mychannel"
+    export CC_NAME="parking"
+    export CORE_PEER_TLS_ENABLED=true
+    export CORE_PEER_LOCALMSPID="Org1MSP"
+    export CORE_PEER_ADDRESS="peer0.org1.example.com:7051"
+    export CORE_PEER_MSPCONFIGPATH="/opt/gopath/src/[github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp](https://github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp)"
+    export ORDERER_CA="/opt/gopath/src/[github.com/hyperledger/fabric/peer/crypto/ordererOrganizations/example.com/orderers/orderer.example.com/msp/tlscacerts/tlsca.example.com-cert.pem](https://github.com/hyperledger/fabric/peer/crypto/ordererOrganizations/example.com/orderers/orderer.example.com/msp/tlscacerts/tlsca.example.com-cert.pem)"
+
+    # Jalankan query
+    peer chaincode query -C $CHANNEL_NAME -n $CC_NAME -c '{"Args":["QueryAllSpots"]}' --tls --cafile $ORDERER_CA
+    ```
+    * **Output Sukses:** Menampilkan array JSON dari data parkir awal yang dibuat oleh `InitLedger` (misal: `[{"ID":"A1","status":"VACANT",...}, ...]`).
+    * **Indikasi Error:** `Error: chaincode registration failed`, `chaincode is still starting`, error koneksi/crypto, atau error lainnya. **Ini berarti langkah `invoke --isInit` gagal** atau chaincode *crash*. Periksa log container chaincode (`docker logs dev-peer0...`).
+
+8.  **Keluar dari Container CLI:**
+    ```bash
+    exit
+    ```
+
+---
+
+### Tahap 4: Verifikasi Aplikasi Klien & Simulasi
+
+Setelah menjalankan `cd client-app && node iot-simulator.js`.
+
+1.  **Amati Output Terminal:**
+    * **Indikasi Sukses:**
+        * Pesan koneksi berhasil (`Menyiapkan koneksi...`, `Menghubungkan...`, `Mendapatkan koneksi...`).
+        * Loop simulasi: `[SENSOR] Mengirim update...` diikuti `[BLOCKCHAIN] ✅ Transaksi sukses di-commit.` berulang kali.
+        * Hasil query `QueryAllSpots` dalam format JSON ditampilkan di akhir.
+        * Pesan `--- Koneksi ditutup ---`.
+    * **Indikasi Error:**
+        * `SubmitError: 14 UNAVAILABLE: no orderer nodes available`: Masalah koneksi Peer/Gateway ke Orderer (Periksa `docker-compose.yaml`, log Peer/Orderer, pastikan `ORDERER_ADDRESS` benar).
+        * `EndorseError: ... No metadata was found...`: Chaincode belum ter-commit dengan benar atau Discovery gagal (Verifikasi langkah 5 di Tahap 3).
+        * `Error: ... connection error ...` atau `Connect Failed`: Masalah koneksi gRPC dasar (Periksa apakah Peer berjalan di `docker ps`, port 7051 termaping, path `tlsCertPath` di `iot-simulator.js` benar, `peerHostAlias` cocok dengan sertifikat).
+        * Error lain dari chaincode (misal: `spot parkir tidak ditemukan`): Masalah pada logika chaincode atau argumen yang dikirim dari simulator.
+
+---
+
+### Tahap 5: Verifikasi Cleanup
+
+Setelah menjalankan `docker-compose down -v --remove-orphans`.
+
+1.  **Cek Container yang Berjalan:**
+    ```bash
+    docker ps
+    ```
+    * **Output Sukses:** Tidak ada container terkait proyek `iotparking` yang berjalan.
+
+2.  **Cek Volume (Opsional):**
+    ```bash
+    docker volume ls --filter "name=iotparking"
+    ```
+    * **Output Sukses:** Tidak ada volume yang tercantum (karena flag `-v` menghapusnya).
+
+Dengan mengikuti langkah verifikasi ini, Anda dapat memastikan setiap tahap berjalan sesuai harapan dan lebih cepat mengidentifikasi sumber masalah jika terjadi error.

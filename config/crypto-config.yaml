@@ -1,0 +1,15 @@
+# config/crypto-config.yaml
+OrdererOrgs:
+  - Name: Orderer
+    Domain: example.com
+    Specs:
+      - Hostname: orderer
+
+PeerOrgs:
+  - Name: Org1
+    Domain: org1.example.com
+    EnableNodeOUs: true
+    Template:
+      Count: 1 # Hanya 1 peer
+    Users:
+      Count: 1 # 1 user default (User1)

@@ -1,0 +1,249 @@
+Studi Kasus: Simulasi IoT Parkir dengan Hyperledger Fabric (Simple)
+
+Repositori ini berisi implementasi sederhana dari jaringan blockchain Hyperledger Fabric menggunakan Docker Compose untuk studi kasus simulasi sensor parkir IoT. Jaringan ini terdiri dari satu Orderer, satu Organisasi Peer (Org1) dengan satu Peer, dan sebuah smart contract (chaincode) untuk mencatat status ketersediaan slot parkir. Aplikasi klien Node.js digunakan untuk mensimulasikan data dari sensor IoT.
+
+Tujuan: Mendemonstrasikan alur dasar penyiapan jaringan Fabric, deployment chaincode, dan interaksi aplikasi klien untuk mencatat data IoT ke dalam blockchain.
+
+Prasyarat
+
+Pastikan perangkat lunak berikut telah terinstal di sistem Anda:
+
+Docker & Docker Compose: Untuk menjalankan container jaringan Fabric.
+
+Instal Docker
+
+Instal Docker Compose (Biasanya sudah termasuk dalam Docker Desktop).
+
+Go: Diperlukan untuk menulis dan mengompilasi chaincode. Versi 1.18+ direkomendasikan.
+
+Instal Go
+
+Node.js & npm: Diperlukan untuk menjalankan aplikasi klien (simulator IoT). Versi LTS (misal: 16.x, 18.x) direkomendasikan.
+
+Instal Node.js & npm
+
+Hyperledger Fabric Binaries: Alat bantu cryptogen dan configtxgen untuk membuat artifacts jaringan.
+
+Ikuti instruksi Install Samples, Binaries and Docker Images atau jalankan:
+
+cd ~
+curl -sSLO [https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh](https://raw.githubusercontent.com/hyperledger/fabric/main/scripts/install-fabric.sh)
+chmod +x install-fabric.sh
+# Hanya unduh binaries, tidak perlu image Docker karena sudah di docker-compose
+./install-fabric.sh binaries
+# Pastikan direktori ~/fabric-samples/bin ditambahkan ke PATH Anda
+echo 'export PATH=${HOME}/fabric-samples/bin:$PATH' >> ~/.bashrc
+source ~/.bashrc
+# Verifikasi
+which cryptogen
+which configtxgen
+
+
+Git: Untuk mengkloning repositori ini (jika diperlukan).
+
+Struktur Proyek
+
+iot-parking-fabric/
+├── artifacts/                  # Folder output untuk crypto & channel artifacts
+│   ├── channel-artifacts/      # Berisi genesis block & channel transaction
+│   └── crypto-config/        # Berisi sertifikat & kunci identitas (MSP)
+├── chaincode/                  # Kode smart contract (Go)
+│   ├── go.mod                  # File dependensi Go
+│   ├── go.sum                  # Checksum dependensi Go
+│   └── parking.go              # Logika smart contract parkir
+├── client-app/                 # Aplikasi klien Node.js (Simulator IoT)
+│   ├── node_modules/           # Dependensi Node.js (ter-generate oleh npm install)
+│   ├── package.json            # Daftar dependensi & skrip Node.js
+│   └── iot-simulator.js        # Kode simulator sensor IoT
+├── config/                     # File konfigurasi untuk generate artifacts
+│   ├── configtx.yaml           # Definisi profil channel & genesis block
+│   └── crypto-config.yaml      # Definisi struktur organisasi untuk sertifikat
+├── scripts/                    # Skrip otomatisasi
+│   ├── 01-generate-artifacts.sh # Membuat crypto & channel artifacts
+│   └── 02-deploy-chaincode.sh  # Membuat channel, join peer, deploy chaincode
+├── .env                        # Variabel environment untuk Docker Compose (Versi Image)
+└── docker-compose.yaml         # Definisi container Docker (Orderer, Peer, CLI)
+
+
+Penjelasan File Kunci
+
+config/crypto-config.yaml: Mendefinisikan struktur organisasi (Orderer, Org1) yang akan digunakan oleh cryptogen untuk membuat sertifikat digital (identitas) dan private key untuk setiap komponen jaringan.
+
+config/configtx.yaml: Mendefinisikan profil jaringan. OneOrgOrdererGenesis digunakan oleh configtxgen untuk membuat genesis block (blok pertama) system channel Orderer. OneOrgChannel digunakan untuk membuat channel transaction file yang akan digunakan untuk membuat application channel (mychannel). File ini juga mendefinisikan policy (aturan) channel.
+
+.env: Menyimpan variabel IMAGE_TAG yang menentukan versi image Docker Hyperledger Fabric yang akan digunakan oleh docker-compose.yaml.
+
+docker-compose.yaml: Mendefinisikan layanan (container Docker) yang membentuk jaringan Fabric:
+
+orderer.example.com: Node Orderer (menggunakan konsensus solo untuk kesederhanaan).
+
+peer0.org1.example.com: Node Peer milik Org1, tempat ledger disimpan dan chaincode dieksekusi.
+
+cli: Container utilitas berisi alat peer untuk berinteraksi dengan jaringan (membuat channel, deploy chaincode, dll.).
+
+Juga mendefinisikan volume untuk penyimpanan persisten dan jaringan Docker internal (parking-net). Konfigurasi ini mengaktifkan TLS.
+
+scripts/01-generate-artifacts.sh: Skrip shell yang menjalankan cryptogen dan configtxgen berdasarkan file di config/ untuk menghasilkan semua materi kriptografi dan konfigurasi channel yang dibutuhkan, menyimpannya di artifacts/. Wajib dijalankan sebelum memulai jaringan.
+
+chaincode/parking.go: Kode smart contract dalam bahasa Go. Berisi fungsi-fungsi seperti InitLedger (untuk inisialisasi data awal), UpdateSpotStatus (fungsi utama yang dipanggil sensor IoT untuk mengubah status slot), dan QuerySpot/QueryAllSpots (untuk membaca data dari ledger).
+
+chaincode/go.mod & go.sum: Mengelola dependensi Go untuk chaincode (terutama fabric-contract-api-go). Dibuat/diperbarui dengan go mod tidy.
+
+scripts/02-deploy-chaincode.sh: Skrip shell yang dirancang untuk dijalankan di dalam container cli. Skrip ini melakukan langkah-langkah lifecycle chaincode Fabric v2.x:
+
+Membuat application channel (mychannel).
+
+Membuat peer bergabung ke channel.
+
+Mem-package chaincode Go menjadi format .tar.gz.
+
+Menginstal package chaincode ke peer.
+
+Menyetujui (approve) definisi chaincode untuk Org1.
+
+Me-commit definisi chaincode ke channel.
+
+Memanggil fungsi inisialisasi chaincode (InitLedger).
+Skrip ini menggunakan flag TLS untuk berkomunikasi dengan Peer dan Orderer.
+
+client-app/package.json: Mendefinisikan dependensi Node.js untuk aplikasi klien, terutama @hyperledger/fabric-gateway (SDK klien modern Fabric) dan grpc.
+
+client-app/iot-simulator.js: Aplikasi Node.js yang berperan sebagai simulator sensor IoT. Aplikasi ini:
+
+Membaca kredensial User1@org1.example.com.
+
+Membuat koneksi gRPC aman (TLS) ke Peer Gateway (peer0.org1.example.com).
+
+Terhubung ke Fabric Gateway.
+
+Mendapatkan akses ke channel mychannel dan chaincode parking.
+
+Secara periodik mengirimkan transaksi UpdateSpotStatus dengan data acak (spot ID, status, plat nomor, timestamp).
+
+Setelah simulasi selesai, melakukan query QueryAllSpots untuk menampilkan status akhir ledger.
+
+Langkah-Langkah Implementasi & Demonstrasi
+
+Jalankan perintah berikut secara berurutan dari direktori root proyek (iot-parking-fabric/).
+
+1. Generate Artifacts (Hanya Sekali di Awal atau Jika config/ Berubah):
+Pastikan Anda sudah menginstal Fabric Binaries dan menambahkannya ke PATH.
+
+# Pastikan skrip executable
+chmod +x scripts/*.sh
+
+# Jalankan skrip untuk membuat crypto dan channel config
+./scripts/01-generate-artifacts.sh
+
+
+Verifikasi: Periksa apakah folder artifacts/crypto-config dan artifacts/channel-artifacts terisi file. Pastikan genesis.block dan mychannel.tx ada.
+
+2. Siapkan Dependensi Chaincode (Hanya Sekali):
+Pindah ke direktori chaincode dan jalankan go mod tidy.
+
+cd chaincode
+go mod tidy
+cd ..
+
+
+Verifikasi: Pastikan file go.sum terbuat di dalam chaincode/.
+
+3. Jalankan Jaringan Fabric (Docker):
+Perintah ini akan membuat dan menjalankan container Orderer, Peer, dan CLI berdasarkan docker-compose.yaml (dengan TLS aktif).
+
+docker-compose up -d
+
+
+Verifikasi: Jalankan docker ps. Pastikan ketiga container (orderer.example.com, peer0.org1.example.com, cli) berstatus Up. Tunggu sekitar 15-20 detik agar komponen stabil.
+
+4. Deploy Chaincode:
+Perintah ini mengeksekusi skrip 02 di dalam container cli untuk menyiapkan channel dan mengaktifkan chaincode.
+
+docker exec cli bash scripts/02-deploy-chaincode.sh
+
+
+Verifikasi: Amati outputnya. Pastikan semua langkah (1-7) berhasil dan diakhiri dengan pesan --- ✅ Chaincode berhasil di-deploy (dengan TLS) ---.
+
+5. Siapkan Aplikasi Klien (Hanya Sekali):
+Pindah ke direktori aplikasi klien dan instal dependensi Node.js.
+
+cd client-app
+npm install
+
+
+Verifikasi: Folder node_modules akan terbuat.
+
+6. Jalankan Simulasi IoT:
+Mulai skrip simulator Node.js. Skrip ini akan terhubung ke Peer Gateway dan mulai mengirim transaksi.
+
+# Pastikan Anda masih di dalam client-app/
+node iot-simulator.js
+
+
+Verifikasi: Anda akan melihat output di terminal:
+
+Pesan koneksi berhasil (Menyiapkan koneksi..., Menghubungkan..., Mendapatkan koneksi...).
+
+Loop simulasi: [SENSOR] Mengirim update... diikuti [BLOCKCHAIN] ✅ Transaksi sukses di-commit. berulang kali.
+
+Setelah loop selesai, hasil query QueryAllSpots akan ditampilkan dalam format JSON.
+
+Pesan --- Koneksi ditutup ---.
+
+7. Hentikan dan Bersihkan Jaringan:
+Setelah selesai demonstrasi, matikan dan hapus container serta volume Docker.
+
+# Kembali ke direktori root proyek
+cd ..
+docker-compose down -v --remove-orphans
+
+
+Penjelasan Perintah Kunci
+
+cryptogen generate ...: Membuat struktur folder dan file sertifikat/kunci (MSP) berdasarkan crypto-config.yaml.
+
+configtxgen -profile OneOrgOrdererGenesis ...: Membuat genesis.block untuk system channel orderer berdasarkan profil OneOrgOrdererGenesis di configtx.yaml.
+
+configtxgen -profile OneOrgChannel ...: Membuat file transaksi (mychannel.tx) untuk membuat application channel mychannel berdasarkan profil OneOrgChannel di configtx.yaml.
+
+docker-compose up -d: Membaca .env dan docker-compose.yaml, membuat (jika belum ada) dan menjalankan semua container layanan di background (-d).
+
+docker exec cli ...: Menjalankan perintah (dalam hal ini bash scripts/02...) di dalam container cli yang sedang berjalan.
+
+peer channel create ... --tls --cafile $ORDERER_CA: Mengirim mychannel.tx ke Orderer untuk membuat channel baru. --tls mengaktifkan koneksi aman, --cafile menyediakan sertifikat CA Orderer untuk verifikasi.
+
+peer channel join ... --tls --cafile $ORDERER_CA: Mengambil genesis block channel (mychannel.block) dari Orderer dan membuatnya bergabung ke channel tersebut.
+
+peer lifecycle chaincode package ...: Mem-package source code chaincode di CC_SRC_PATH menjadi file .tar.gz yang siap diinstal.
+
+peer lifecycle chaincode install ... --peerAddresses ... --tlsRootCertFiles ...: Mengirim package chaincode ke Peer(s) yang dituju untuk disimpan secara lokal. --tlsRootCertFiles menyediakan CA Peer untuk koneksi TLS.
+
+peer lifecycle chaincode queryinstalled ...: Menanyakan ke Peer(s) package chaincode apa saja yang sudah terinstal dan mengambil Package ID-nya.
+
+peer lifecycle chaincode approveformyorg ... --tls --cafile $ORDERER_CA ... --package-id ...: Mengirim transaksi ke Orderer yang menyatakan bahwa organisasi Anda (Org1) menyetujui definisi chaincode (nama, versi, policy, package-id) untuk diaktifkan di channel.
+
+peer lifecycle chaincode commit ... --tls --cafile $ORDERER_CA --peerAddresses ... --tlsRootCertFiles ...: Mengirim transaksi ke Orderer untuk me-commit (mengaktifkan) definisi chaincode di channel, setelah cukup banyak organisasi menyetujuinya (sesuai policy LifecycleEndorsement). Transaksi ini perlu di-endorse oleh Peer(s).
+
+peer chaincode invoke ... --isInit --tls --cafile $ORDERER_CA ...: Mengirim proposal transaksi ke Peer(s) untuk mengeksekusi fungsi chaincode. Flag --isInit menandakan ini adalah panggilan inisialisasi pertama setelah commit.
+
+npm install: Membaca package.json dan mengunduh semua dependensi Node.js ke folder node_modules.
+
+node iot-simulator.js: Menjalankan aplikasi klien Node.js.
+
+docker-compose down -v --remove-orphans: Menghentikan semua container yang didefinisikan di docker-compose.yaml, menghapusnya, menghapus jaringan, dan menghapus volume (-v) serta container "yatim" (--remove-orphans).
+
+Kesimpulan
+
+Implementasi ini berhasil mendemonstrasikan kemampuan dasar Hyperledger Fabric untuk mencatat data dari simulasi sensor IoT secara aman dan terdistribusi (meskipun dalam contoh ini hanya satu peer). Penggunaan TLS memastikan komunikasi antar komponen jaringan terenkripsi.
+
+Pengembangan Lanjut
+
+Menambahkan Organisasi: Memodifikasi crypto-config.yaml dan configtx.yaml untuk menambahkan Org2, Org3, dst., lalu menyesuaikan skrip dan docker-compose.yaml.
+
+Implementasi Sharding: Membuat beberapa channel (misal: channel-zone-a, channel-zone-b) dan membuat peer dari organisasi berbeda bergabung ke channel yang relevan. Aplikasi klien kemudian harus bisa merutekan transaksi ke channel yang tepat.
+
+Mekanisme Konsensus Raft: Mengganti Orderer solo dengan cluster Raft untuk ketahanan crash fault tolerance (membutuhkan beberapa node Orderer).
+
+Antarmuka Pengguna (UI): Membuat dashboard web sederhana untuk memvisualisasikan status parkir yang dibaca dari blockchain.
+
+Integrasi Sensor Nyata: Mengganti simulator dengan kode yang membaca data dari sensor parkir fisik (misal: via MQTT, LoRaWAN).

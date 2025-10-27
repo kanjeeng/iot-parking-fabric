@@ -1,0 +1,13 @@
+{
+  "name": "iot-parking-simulator",
+  "version": "1.0.0",
+  "description": "IoT Parking Simulator for Hyperledger Fabric",
+  "main": "iot-simulator.js",
+  "scripts": {
+    "start": "node iot-simulator.js"
+  },
+  "dependencies": {
+    "@hyperledger/fabric-gateway": "^1.2.1",
+    "grpc": "^1.24.11"
+  }
+}
